@@ -365,8 +365,59 @@ body.dark .msg-bubble-user { background: var(--gold); color: var(--navy); }
 .msg-assistant h3 { font-size: 17px; }
 .msg-assistant strong { color: var(--gold2); font-weight: 600; }
 body.dark .msg-assistant strong { color: var(--gold); }
-.msg-assistant ul { padding-left: 1.1rem; margin: 8px 0; }
-.msg-assistant li { margin-bottom: 5px; }
+.msg-assistant em { color: var(--ink); font-style: italic; }
+
+.msg-assistant ul, .msg-assistant ol { padding-left: 0.3rem; margin: 10px 0; list-style: none; }
+.msg-assistant ol { counter-reset: ol-counter; }
+.msg-assistant li { margin-bottom: 7px; padding-left: 1.3rem; position: relative; }
+
+.msg-assistant ul > li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.62em;
+  width: 5px;
+  height: 5px;
+  background: var(--gold);
+  transform: rotate(45deg);
+}
+
+.msg-assistant ol > li { counter-increment: ol-counter; }
+.msg-assistant ol > li::before {
+  content: counter(ol-counter) '.';
+  position: absolute;
+  left: 0;
+  font-family: var(--mono);
+  font-size: 0.85em;
+  color: var(--gold);
+}
+
+.msg-assistant blockquote {
+  margin: 12px 0;
+  padding: 2px 16px;
+  border-left: 2px solid var(--gold);
+  color: var(--ink);
+  font-style: italic;
+}
+
+.msg-assistant hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 18px 0;
+}
+
+/* Inline citation markers ([1], [1,2]) - the brackets stay plain text, the number(s)
+   inside become small clickable badges linking to the matching Source chip's href. */
+.citation-group { white-space: nowrap; }
+.citation {
+  display: inline-block;
+  color: var(--gold);
+  font-family: var(--mono);
+  font-size: 0.82em;
+  font-weight: 600;
+  padding: 0 1px;
+}
+a.citation:hover { color: var(--gold2); text-decoration: underline; }
 
 .msg-loading {
   display: inline-flex;

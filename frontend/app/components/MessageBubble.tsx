@@ -43,7 +43,7 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
 
       {message.status === "done" && message.text && (
         <>
-          <div className="msg-assistant">{renderMarkdownLite(message.text)}</div>
+          <div className="msg-assistant">{renderMarkdownLite(message.text, message.sources)}</div>
 
           {message.sources && message.sources.length > 0 && (
             <div className="sources">
