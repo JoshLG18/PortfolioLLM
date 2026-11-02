@@ -105,7 +105,7 @@ export default function HomePage() {
 
       <div className="thread-scroll">
         <div className="thread-inner">
-          {messages.length === 0 && <Hero header={header} loaded={headerLoaded} onAsk={handleAsk} />}
+          <Hero header={header} loaded={headerLoaded} onAsk={handleAsk} showSuggestions={messages.length === 0} />
 
           {messages.map((m) => (
             <MessageBubble key={m.id} message={m} />

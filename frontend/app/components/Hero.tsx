@@ -11,18 +11,22 @@ const STAT_LABELS: Record<string, string> = {
   featured: "Featured",
 };
 
-// Shown only before the first message (page.tsx swaps this out for the chat thread once
-// `messages.length > 0`). Layout/content mirrors the portfolio site's own .hero block -
-// photo + eyebrow/name/role/CTAs/statbar - fetched live from GET /api/header rather than
-// a hardcoded copy; see services/ingestion/app/header_fetch.py.
+// Always visible above the thread - it does not disappear once a conversation starts.
+// Layout/content mirrors the portfolio site's own .hero block - photo + eyebrow/name/
+// role/CTAs/statbar - fetched live from GET /api/header rather than a hardcoded copy;
+// see services/ingestion/app/header_fetch.py. The "Try asking" suggestions are the one
+// part that's pre-conversation only - no point re-suggesting starter questions once the
+// thread already has messages.
 export default function Hero({
   header,
   loaded,
   onAsk,
+  showSuggestions,
 }: {
   header: HeaderData | null;
   loaded: boolean;
   onAsk: (query: string) => void;
+  showSuggestions: boolean;
 }) {
   // Avoid a flash of fallback content while the fetch is still in flight.
   if (!loaded) return null;
@@ -85,14 +89,18 @@ export default function Hero({
         <div className="rule-diamond" />
       </div>
 
-      <div className="welcome-suggestions-label">Try asking</div>
-      <div className="welcome-suggestions">
-        {SUGGESTIONS.map((s) => (
-          <button key={s} className="chip" onClick={() => onAsk(s)}>
-            {s}
-          </button>
-        ))}
-      </div>
+      {showSuggestions && (
+        <>
+          <div className="welcome-suggestions-label">Try asking</div>
+          <div className="welcome-suggestions">
+            {SUGGESTIONS.map((s) => (
+              <button key={s} className="chip" onClick={() => onAsk(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </>
   );
 }
