@@ -47,6 +47,15 @@ PORTFOLIO_WEBSITE_BRANCH = _env("PORTFOLIO_WEBSITE_BRANCH", "main")
 PORTFOLIO_ATTACHMENTS_PATH = _env("PORTFOLIO_ATTACHMENTS_PATH", "attachments")
 PORTFOLIO_WEBSITE_INDEX_PATH = _env("PORTFOLIO_WEBSITE_INDEX_PATH", "index.html")
 
+# Public URL the scraped index.html's relative links (photo src, "#projects" anchors,
+# "attachments/CV.pdf") resolve against. Defaults to the standard GitHub Pages project-site
+# URL for PORTFOLIO_WEBSITE_REPO; override if the repo serves from a custom domain instead.
+_owner, _, _repo_name = PORTFOLIO_WEBSITE_REPO.partition("/")
+PORTFOLIO_WEBSITE_URL = _env(
+    "PORTFOLIO_WEBSITE_URL",
+    f"https://{_owner.lower()}.github.io/{_repo_name}/" if _owner and _repo_name else "",
+)
+
 # Max age of the scraped portfolio header before header_fetch re-requests it. Document
 # caching in the ingest path is sha-based (see github_docs), so this applies to the
 # header scrape only.

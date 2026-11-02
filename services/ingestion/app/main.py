@@ -309,25 +309,24 @@ def ingest_status():
 
 @app.get("/header")
 def get_header():
-    """Nav markup, CSS, bio text and project stats scraped from the portfolio website repo."""
+    """Name/role/photo/CTAs/stats scraped from the portfolio website's hero section.
+    Cached for GITHUB_CACHE_TTL_SECONDS; serves a stale copy (stale=true) rather than
+    erroring if a refresh attempt fails but a previous successful scrape exists.
+    """
     try:
         result = fetch_portfolio_header()
-    except NotImplementedError as e:
-        raise HTTPException(status_code=501, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"header fetch failed: {e}")
 
-    return result
+    return result.as_dict()
 
 
 @app.post("/header/refresh")
 def refresh_header():
     """Re-scrape the header, bypassing the TTL cache."""
     try:
-        result = fetch_portfolio_header()
-    except NotImplementedError as e:
-        raise HTTPException(status_code=501, detail=str(e))
+        result = fetch_portfolio_header(force=True)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"header refresh failed: {e}")
 
-    return result
+    return result.as_dict()

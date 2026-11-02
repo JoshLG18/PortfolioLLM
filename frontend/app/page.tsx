@@ -1,63 +1,97 @@
 "use client";
 
-import { useState } from "react";
-import Header from "./components/Header";
-import QueryBox from "./components/QueryBox";
-import AnswerCard, { AnswerState } from "./components/AnswerCard";
-import SourcesList from "./components/SourcesList";
-import RetrievedChunks from "./components/RetrievedChunks";
-import QuotaBadge from "./components/QuotaBadge";
-import SettingsPanel, { IndexStatus } from "./components/SettingsPanel";
-import { AskSettings, DEFAULT_SETTINGS, RetrievedChunk, SourceRef } from "./lib/types";
+import { useEffect, useRef, useState } from "react";
+import ChatHeader from "./components/ChatHeader";
+import Hero from "./components/Hero";
+import InputBar from "./components/InputBar";
+import MessageBubble from "./components/MessageBubble";
+import { ChatMessage, HeaderData, REWRITE_QUERY, TOP_K } from "./lib/types";
 
-// Query flow ported from legacy/app.py:865-971. page.tsx owns the whole lifecycle (query
-// settings, in-flight state, and the results) because AnswerCard/SourcesList/RetrievedChunks
-// are siblings that each need a slice of the same response, not children of QueryBox.
+let nextId = 0;
+const newId = () => `m${Date.now()}-${nextId++}`;
+
 export default function HomePage() {
-  const [settings, setSettings] = useState<AskSettings>(DEFAULT_SETTINGS);
-  const [answerState, setAnswerState] = useState<AnswerState>({ status: "idle" });
-  const [sources, setSources] = useState<SourceRef[]>([]);
-  const [retrieved, setRetrieved] = useState<RetrievedChunk[]>([]);
+  const [header, setHeader] = useState<HeaderData | null>(null);
+  const [headerLoaded, setHeaderLoaded] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loading, setLoading] = useState(false);
   const [quotaRefreshKey, setQuotaRefreshKey] = useState(0);
+  const bottomRef = useRef<HTMLDivElement>(null);
 
-  async function handleSubmit(query: string) {
-    setAnswerState({ status: "loading" });
-    setSources([]);
-    setRetrieved([]);
+  useEffect(() => {
+    let cancelled = false;
+
+    fetch("/api/header")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: HeaderData | null) => {
+        if (!cancelled) setHeader(body);
+      })
+      .catch(() => {
+        if (!cancelled) setHeader(null);
+      })
+      .finally(() => {
+        if (!cancelled) setHeaderLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages]);
+
+  function updateAssistant(id: string, patch: Partial<ChatMessage>) {
+    setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  }
+
+  async function handleAsk(query: string) {
+    const userId = newId();
+    const assistantId = newId();
+
+    setMessages((prev) => [
+      ...prev,
+      { id: userId, role: "user", text: query },
+      { id: assistantId, role: "assistant", status: "loading" },
+    ]);
+    setLoading(true);
 
     try {
       const response = await fetch("/api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          query,
-          top_k: settings.topK,
-          rewrite_query: settings.rewriteQuery,
-        }),
+        body: JSON.stringify({ query, top_k: TOP_K, rewrite_query: REWRITE_QUERY }),
       });
 
       const body = await response.json().catch(() => null);
 
       if (!response.ok) {
         if (response.status === 429) {
-          setAnswerState({ status: "quota_exceeded", limit: body?.limit });
+          updateAssistant(assistantId, { status: "quota_exceeded", limit: body?.limit });
         } else {
-          setAnswerState({ status: "error", detail: body?.detail ?? body?.error ?? "Request failed." });
+          updateAssistant(assistantId, {
+            status: "error",
+            detail: body?.detail ?? body?.error ?? "Request failed.",
+          });
         }
         return;
       }
 
       if (body.no_results) {
-        setAnswerState({ status: "no_results" });
+        updateAssistant(assistantId, { status: "no_results" });
         return;
       }
 
-      setAnswerState({ status: "done", answer: body.answer });
-      setSources(body.sources ?? []);
-      setRetrieved(body.retrieved ?? []);
+      updateAssistant(assistantId, {
+        status: "done",
+        text: body.answer,
+        sources: body.sources ?? [],
+      });
     } catch (e) {
-      setAnswerState({ status: "error", detail: String(e) });
+      updateAssistant(assistantId, { status: "error", detail: String(e) });
     } finally {
+      setLoading(false);
       // quota changes as a side effect of generation (success or quota_exceeded both
       // reflect the latest server-side count); a network failure before generation ran
       // leaves it unchanged, so refetching is always safe.
@@ -66,33 +100,22 @@ export default function HomePage() {
   }
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <SettingsPanel settings={settings} onChange={setSettings} />
-        <QuotaBadge refreshKey={quotaRefreshKey} />
-        <IndexStatus />
-      </aside>
+    <div className="app">
+      <ChatHeader header={header} quotaRefreshKey={quotaRefreshKey} />
 
-      <main className="main-content">
-        <Header />
+      <div className="thread-scroll">
+        <div className="thread-inner">
+          {messages.length === 0 && <Hero header={header} loaded={headerLoaded} onAsk={handleAsk} />}
 
-        <div className="rule">
-          <div className="rule-diamond" />
+          {messages.map((m) => (
+            <MessageBubble key={m.id} message={m} />
+          ))}
+
+          <div ref={bottomRef} />
         </div>
+      </div>
 
-        <span className="rag-title">Portfolio RAG</span>
-
-        <QueryBox onSubmit={handleSubmit} loading={answerState.status === "loading"} />
-
-        <AnswerCard state={answerState} />
-
-        {answerState.status === "done" && (
-          <>
-            <SourcesList sources={sources} />
-            <RetrievedChunks chunks={retrieved} show={settings.showChunks} showScores={settings.showScores} />
-          </>
-        )}
-      </main>
+      <InputBar onSubmit={handleAsk} loading={loading} />
     </div>
   );
 }

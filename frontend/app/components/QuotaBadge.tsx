@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import type { QuotaData } from "../lib/types";
 
-// refreshKey: bump this (e.g. after every /api/ask completion) to force a refetch -
-// the quota changes server-side as a side effect of generation, not of anything this
-// component does itself.
+// Small pill shown in the chat header. refreshKey: bump this (e.g. after every /api/ask
+// completion) to force a refetch - the quota changes server-side as a side effect of
+// generation, not of anything this component does itself.
 export default function QuotaBadge({ refreshKey = 0 }: { refreshKey?: number }) {
   const [quota, setQuota] = useState<QuotaData | null>(null);
 
@@ -26,31 +26,14 @@ export default function QuotaBadge({ refreshKey = 0 }: { refreshKey?: number }) 
     };
   }, [refreshKey]);
 
+  if (!quota) return null;
+
+  const low = quota.limit > 0 && quota.remaining / quota.limit <= 0.3;
+
   return (
-    <div>
-      <div className="sb-heading">◈ Daily Quota</div>
-      {quota ? (
-        <QuotaBar remaining={quota.remaining} limit={quota.limit} />
-      ) : (
-        <span style={{ fontSize: ".82rem", color: "var(--muted)" }}>Unavailable</span>
-      )}
+    <div className="quota-pill">
+      <span className={`quota-dot${low ? " low" : ""}`} />
+      {quota.remaining}/{quota.limit} today
     </div>
-  );
-}
-
-function QuotaBar({ remaining, limit }: { remaining: number; limit: number }) {
-  const pct = limit > 0 ? Math.round((remaining / limit) * 100) : 0;
-  const low = pct <= 30;
-
-  return (
-    <>
-      <div className="quota-label">Remaining today</div>
-      <div className="quota-value" style={{ color: low ? "var(--red)" : "var(--gold)" }}>
-        {remaining} <span className="of">/ {limit}</span>
-      </div>
-      <div className="quota-track">
-        <div className={`quota-fill${low ? " low" : ""}`} style={{ width: `${pct}%` }} />
-      </div>
-    </>
   );
 }
