@@ -125,16 +125,43 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Deduplicate sources by source_id for the Sources panel (a document often contributes
-  // several chunks), preserving first-seen order - mirrors legacy/app.py:943-962.
-  const seenSourceIds = new Set<string>();
-  const sources = results
-    .filter((r) => {
-      if (seenSourceIds.has(r.source_id)) return false;
-      seenSourceIds.add(r.source_id);
-      return true;
-    })
-    .map((r, i) => ({ index: i + 1, title: r.title.split(" — chunk")[0], href: r.href, source_id: r.source_id }));
+  // generation/app/prompts.py labels each candidate "[Source {index}]" and the system
+  // prompt tells the model to cite inline as "[1], [2]" right next to the claim it
+  // supports - so only some of the top_k candidates handed to it typically end up
+  // actually cited. Previously every candidate was shown in Sources regardless, AND the
+  // list was renumbered 1..N after deduping, which could silently mismatch the "[4]" a
+  // reader sees inline against a different row at position 4 in a renumbered list.
+  // Extract the indices the model actually used (handles "[1]" and multi-cite "[1, 2]")
+  // and keep their original numbers, so Sources always lines up with the inline markers.
+  const citedIndices = new Set<number>();
+  for (const match of generateResult.body.answer.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)) {
+    for (const n of match[1].split(",")) citedIndices.add(parseInt(n, 10));
+  }
+
+  // Fall back to every candidate only if the model wrote no bracket citations at all -
+  // better to show the full candidate list than to hide Sources entirely. In that
+  // fallback case dedupe by source_id, since none of these were deliberately cited and a
+  // document contributing several candidate chunks shouldn't look like several sources.
+  // When citations ARE present, do NOT dedupe: [1] and [5] can legitimately cite two
+  // different chunks of the same document for two different claims, and collapsing them
+  // would leave "[5]" in the answer text with no corresponding row to point to.
+  let sources;
+  if (citedIndices.size > 0) {
+    sources = results
+      .filter((r) => citedIndices.has(r.index))
+      .sort((a, b) => a.index - b.index)
+      .map((r) => ({ index: r.index, title: r.title.split(" — chunk")[0], href: r.href, source_id: r.source_id }));
+  } else {
+    const seenSourceIds = new Set<string>();
+    sources = results
+      .filter((r) => {
+        if (seenSourceIds.has(r.source_id)) return false;
+        seenSourceIds.add(r.source_id);
+        return true;
+      })
+      .sort((a, b) => a.index - b.index)
+      .map((r) => ({ index: r.index, title: r.title.split(" — chunk")[0], href: r.href, source_id: r.source_id }));
+  }
 
   return NextResponse.json({
     query,

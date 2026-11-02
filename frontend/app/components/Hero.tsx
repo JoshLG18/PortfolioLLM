@@ -6,10 +6,15 @@ const SUGGESTIONS = [
   "What's his experience with C++?",
 ];
 
+const STAT_LABELS: Record<string, string> = {
+  projects: "Projects",
+  featured: "Featured",
+};
+
 // Shown only before the first message (page.tsx swaps this out for the chat thread once
-// `messages.length > 0`). Content comes from GET /api/header, which scrapes the live
-// portfolio website - see services/ingestion/app/header_fetch.py - rather than a hardcoded
-// copy that drifts out of sync with the real site.
+// `messages.length > 0`). Layout/content mirrors the portfolio site's own .hero block -
+// photo + eyebrow/name/role/CTAs/statbar - fetched live from GET /api/header rather than
+// a hardcoded copy; see services/ingestion/app/header_fetch.py.
 export default function Hero({
   header,
   loaded,
@@ -24,62 +29,70 @@ export default function Hero({
 
   const name = header?.name || "Josh Le Grice";
   const role = header?.role || "Ask me anything about his projects, skills, and experience.";
-  const stats = header?.stats ?? {};
-  const statEntries = Object.entries(stats);
+  const statEntries = Object.entries(header?.stats ?? {});
 
   return (
-    <div className="welcome">
-      {header?.photo_url ? (
-        <img className="welcome-photo" src={header.photo_url} alt={name} />
-      ) : (
-        <div className="welcome-photo-placeholder">
-          {name
-            .split(" ")
-            .map((p) => p[0])
-            .join("")
-            .slice(0, 2)
-            .toUpperCase()}
-        </div>
-      )}
+    <>
+      <div className="welcome">
+        {header?.photo_url ? (
+          <img className="welcome-photo" src={header.photo_url} alt={name} />
+        ) : (
+          <div className="welcome-photo-placeholder">
+            {name
+              .split(" ")
+              .map((p) => p[0])
+              .join("")
+              .slice(0, 2)
+              .toUpperCase()}
+          </div>
+        )}
 
-      {header?.eyebrow && <div className="welcome-eyebrow">{header.eyebrow}</div>}
-      <h1 className="welcome-name">{name}</h1>
-      <p className="welcome-role">{role}</p>
+        <div>
+          {header?.eyebrow && <p className="welcome-eyebrow">{header.eyebrow}</p>}
+          <h1 className="welcome-name">{name}</h1>
+          <p className="welcome-role">{role}</p>
 
-      {header && header.ctas.length > 0 && (
-        <div className="welcome-ctas">
-          {header.ctas.map((cta, i) => (
-            <a
-              key={cta.href}
-              className={`cta-btn ${i === 0 ? "primary" : "secondary"}`}
-              href={cta.href}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {cta.label}
-            </a>
-          ))}
-        </div>
-      )}
-
-      {statEntries.length > 0 && (
-        <div className="welcome-stats">
-          {statEntries.map(([label, value]) => (
-            <div className="welcome-stat" key={label}>
-              <div className="k">{value}</div>
-              <div className="t">{label}</div>
+          {header && header.ctas.length > 0 && (
+            <div className="welcome-ctas">
+              {header.ctas.map((cta, i) => (
+                <a
+                  key={cta.href}
+                  className={`btn ${i === 0 ? "primary" : "secondary"}`}
+                  href={cta.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {cta.label}
+                </a>
+              ))}
             </div>
-          ))}
-        </div>
-      )}
+          )}
 
+          {statEntries.length > 0 && (
+            <div className="welcome-stats">
+              {statEntries.map(([key, value]) => (
+                <div className="stat" key={key}>
+                  <div className="k">{value}</div>
+                  <div className="t">{STAT_LABELS[key] ?? key}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="rule">
+        <div className="rule-diamond" />
+      </div>
+
+      <div className="welcome-suggestions-label">Try asking</div>
       <div className="welcome-suggestions">
         {SUGGESTIONS.map((s) => (
-          <button key={s} className="suggestion-chip" onClick={() => onAsk(s)}>
+          <button key={s} className="chip" onClick={() => onAsk(s)}>
             {s}
           </button>
         ))}
       </div>
-    </div>
+    </>
   );
 }

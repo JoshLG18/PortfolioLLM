@@ -1,9 +1,9 @@
 import QuotaBadge from "./QuotaBadge";
+import ThemeToggle from "./ThemeToggle";
 import type { HeaderData } from "../lib/types";
 
-// Slim, always-visible top bar. Replaces the old full-width hero-at-the-top layout - the
-// hero now only shows once, before the first message (see Hero.tsx), and this bar is what
-// stays on screen once the conversation starts.
+// Ported from the portfolio site's own <header> (.brand logo mark + serif brand-name,
+// theme toggle on the right) rather than a generic chat-app top bar.
 export default function ChatHeader({
   header,
   quotaRefreshKey,
@@ -11,24 +11,28 @@ export default function ChatHeader({
   header: HeaderData | null;
   quotaRefreshKey: number;
 }) {
-  const name = header?.name || "Portfolio Assistant";
-  const initial = name.trim().charAt(0).toUpperCase() || "P";
+  const name = header?.name || "Josh Le Grice";
+  const initials = name
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 3)
+    .toUpperCase();
 
   return (
     <header className="chat-header">
       <div className="chat-header-brand">
-        {header?.photo_url ? (
-          <img className="chat-header-avatar" src={header.photo_url} alt={name} />
-        ) : (
-          <div className="chat-header-avatar-fallback">{initial}</div>
-        )}
+        <div className="logo">{initials}</div>
         <div>
-          <div className="chat-header-title">{name}</div>
-          {header?.role && <div className="chat-header-subtitle">{header.eyebrow || header.role}</div>}
+          <div className="brand-name">{name}</div>
+          {header?.eyebrow && <div className="chat-header-subtitle">{header.eyebrow}</div>}
         </div>
       </div>
 
-      <QuotaBadge refreshKey={quotaRefreshKey} />
+      <div className="chat-header-right">
+        <QuotaBadge refreshKey={quotaRefreshKey} />
+        <ThemeToggle />
+      </div>
     </header>
   );
 }
