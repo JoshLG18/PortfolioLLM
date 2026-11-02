@@ -12,8 +12,11 @@ services:
       - PORTFOLIO_WEBSITE_REPO=${PORTFOLIO_WEBSITE_REPO}
       - PORTFOLIO_WEBSITE_BRANCH=${PORTFOLIO_WEBSITE_BRANCH}
       - PORTFOLIO_ATTACHMENTS_PATH=${PORTFOLIO_ATTACHMENTS_PATH}
+      - PORTFOLIO_WEBSITE_INDEX_PATH=${PORTFOLIO_WEBSITE_INDEX_PATH}
       - GITHUB_CACHE_TTL_SECONDS=${GITHUB_CACHE_TTL_SECONDS}
       - EMBED_MODEL_NAME=${EMBED_MODEL_NAME}
+      - SEARCH_SERVICE_URL=http://search:8000
+      - REBUILD_ON_STARTUP=${REBUILD_ON_STARTUP:-true}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s
@@ -42,6 +45,7 @@ services:
       - quota_data:/data/quota
     environment:
       - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GENERATION_MODEL=${GENERATION_MODEL}
       - DAILY_QUOTA=${DAILY_QUOTA}
 
   frontend:

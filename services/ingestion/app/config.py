@@ -1,27 +1,80 @@
 import os
 
+# ------------------------------------------------------------------------------------------------------
+# Env helpers
+#
+# docker-compose forwards variables as `- FOO=${FOO}`, which sets FOO to the EMPTY STRING
+# when it is unset on the host rather than leaving it absent. os.environ.get(name, default)
+# then returns "" and the default never applies. _env treats empty as absent, so a missing
+# host variable falls back to the default declared here.
+# ------------------------------------------------------------------------------------------------------
+
+def _env(name: str, default: str) -> str:
+    return os.environ.get(name, "").strip() or default
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+# ------------------------------------------------------------------------------------------------------
+# Chunking
+
 CHUNK_WORDS = 800
 MIN_CHARS = 60
 CHUNK_OVERLAP_WORDS = 100
 
-EMBED_MODEL_NAME = os.environ.get(
-    "EMBED_MODEL_NAME", "sentence-transformers/all-mpnet-base-v2"
-)
-
-GITHUB_REPOS = [r.strip() for r in os.environ.get("GITHUB_REPOS", "").split(",") if r.strip()]
-GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN")
-GITHUB_CACHE_TTL_SECONDS = int(os.environ.get("GITHUB_CACHE_TTL_SECONDS", "21600"))
-
-PORTFOLIO_WEBSITE_REPO = os.environ.get("PORTFOLIO_WEBSITE_REPO", "JoshLG18/PortfolioWebsite")
-PORTFOLIO_WEBSITE_BRANCH = os.environ.get("PORTFOLIO_WEBSITE_BRANCH", "main")
-PORTFOLIO_ATTACHMENTS_PATH = os.environ.get("PORTFOLIO_ATTACHMENTS_PATH", "attachments")
-
-INDEX_DATA_DIR = os.environ.get("INDEX_DATA_DIR", "/data/index")
-GITHUB_CACHE_DIR = os.environ.get("GITHUB_CACHE_DIR", "/data/cache")
-
 # Bump this whenever chunking logic or EMBED_MODEL_NAME changes, to force a
 # rebuild even when source content hashes are otherwise unchanged.
 CHUNKING_VERSION = "v1"
+
+# ------------------------------------------------------------------------------------------------------
+# Models
+
+EMBED_MODEL_NAME = _env("EMBED_MODEL_NAME", "sentence-transformers/all-mpnet-base-v2")
+
+# ------------------------------------------------------------------------------------------------------
+# GitHub sources
+
+GITHUB_REPOS = [r.strip() for r in _env("GITHUB_REPOS", "").split(",") if r.strip()]
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip() or None
+
+PORTFOLIO_WEBSITE_REPO = _env("PORTFOLIO_WEBSITE_REPO", "JoshLG18/PortfolioWebsite")
+PORTFOLIO_WEBSITE_BRANCH = _env("PORTFOLIO_WEBSITE_BRANCH", "main")
+PORTFOLIO_ATTACHMENTS_PATH = _env("PORTFOLIO_ATTACHMENTS_PATH", "attachments")
+PORTFOLIO_WEBSITE_INDEX_PATH = _env("PORTFOLIO_WEBSITE_INDEX_PATH", "index.html")
+
+# Max age of the scraped portfolio header before header_fetch re-requests it. Document
+# caching in the ingest path is sha-based (see github_docs), so this applies to the
+# header scrape only.
+GITHUB_CACHE_TTL_SECONDS = _env_int("GITHUB_CACHE_TTL_SECONDS", 21600)
+
+# ------------------------------------------------------------------------------------------------------
+# Storage
+
+INDEX_DATA_DIR = _env("INDEX_DATA_DIR", "/data/index")
+GITHUB_CACHE_DIR = _env("GITHUB_CACHE_DIR", "/data/cache")
+
+# How many historical index builds to keep under by-id/ before pruning the oldest.
+# More than one so a running search service holding an older index_id keeps working
+# across a rebuild.
+INDEX_RETENTION = _env_int("INDEX_RETENTION", 3)
+
+# ------------------------------------------------------------------------------------------------------
+# Peers
+
+SEARCH_SERVICE_URL = _env("SEARCH_SERVICE_URL", "http://search:8000")
+
+# Rebuild the index automatically on service startup. The rebuild runs in the background
+# so /health comes up immediately; search polls current.json and picks the index up when
+# it lands.
+REBUILD_ON_STARTUP = _env("REBUILD_ON_STARTUP", "true").lower() not in ("0", "false", "no")
+
+# ------------------------------------------------------------------------------------------------------
+# Retrieval
 
 # TODO: migrate from app.py SYNONYM_MAP
 SYNONYM_MAP: dict[str, list[str]] = {}

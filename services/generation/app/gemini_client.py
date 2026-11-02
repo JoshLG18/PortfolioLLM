@@ -11,7 +11,7 @@
 import os
 import google.generativeai as genai
 
-GEMINI_MODEL_NAME = os.environ.get("GENERATION_MODEL", "gemma-4-26b-a4b-it")
+GEMINI_MODEL_NAME = os.environ.get("GENERATION_MODEL", "").strip() or "gemini-2.5-flash"
 
 _gemini = None
 
