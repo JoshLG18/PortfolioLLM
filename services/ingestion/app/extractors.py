@@ -1,45 +1,64 @@
 # ------------------------------------------------------------------------------------------------------
 # Script Name: extractors.py
-# Description: This script defines functions to extract text from various file formats (PDF, HTML, Markdown) 
-# and a mapping of file extensions to their corresponding extractor functions.
+# Description: TextExtractor implementations (PDF, HTML, Markdown) and a registry that picks one
+# by file extension.
 # ------------------------------------------------------------------------------------------------------
 
-# Configuration
+import os
+from abc import ABC, abstractmethod
 from pathlib import Path
-from pypdf import PdfReader
-from bs4 import BeautifulSoup
-
-# ------------------------------------------------------------------------------------------------------
-# Functions
-
-def extract_text_pdf(path: Path) -> str:
-    output = [] # initialize an empty list to store the extracted text from each page of the PDF
-
-    with open(path, "rb") as f: # open the PDF file in binary read mode
-
-        reader = PdfReader(f) # read the file using PdfReader from the pypdf library
-        for page in reader.pages: # iterate through each page in the PDF
-            output.append(page.extract_text() or "")  # extract the text from the current page and append it to the output list
-
-    return "\n\n".join(output) # join the extracted text from all pages with double newlines and return it as a single string
-
-def extract_text_html(path: Path) -> str:
-    with open(path, encoding="utf-8", errors="ignore") as f: # open the file in read mode with UTF-8 encoding and ignore any errors
-
-        return BeautifulSoup(f.read(), "html.parser").get_text( # parse the HTML content using BeautifulSoup and extract the text, joining it with newlines and stripping any leading/trailing whitespace
-            separator="\n", strip=True
-        )
-
-def extract_text_md(path: Path) -> str:
-
-    with open(path, encoding="utf-8", errors="ignore") as f: # open the file in read mode with UTF-8 encoding and ignore any errors
-        return f.read() # read the entire content of the Markdown file and return it as a string
 
 
-EXTRACTORS = {
-    ".pdf": extract_text_pdf,
-    ".html": extract_text_html,
-    ".htm": extract_text_html,
-    ".md": extract_text_md,
-    ".markdown": extract_text_md,
-}
+class TextExtractor(ABC):
+    extensions: tuple[str, ...] = ()
+
+    @abstractmethod
+    def extract(self, path: Path) -> str: ...
+
+
+class PdfExtractor(TextExtractor):
+    extensions = (".pdf",)
+
+    def extract(self, path: Path) -> str:
+        from pypdf import PdfReader
+
+        with open(path, "rb") as f:
+            return "\n\n".join(page.extract_text() or "" for page in PdfReader(f).pages)
+
+
+class HtmlExtractor(TextExtractor):
+    extensions = (".html", ".htm")
+
+    def extract(self, path: Path) -> str:
+        from bs4 import BeautifulSoup
+
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            soup = BeautifulSoup(f.read(), "html.parser")
+
+        for tag in soup(["script", "style", "noscript"]):  # code, not content
+            tag.decompose()
+
+        return soup.get_text(separator="\n", strip=True)
+
+
+class MarkdownExtractor(TextExtractor):
+    extensions = (".md", ".markdown")
+
+    def extract(self, path: Path) -> str:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            return f.read()
+
+
+class ExtractorRegistry:
+    def __init__(self, extractors: list[TextExtractor] | None = None):
+        extractors = extractors or [PdfExtractor(), HtmlExtractor(), MarkdownExtractor()]
+        self._by_ext = {ext: e for e in extractors for ext in e.extensions}
+
+    def supports(self, path: str | Path) -> bool:
+        return os.path.splitext(path)[1].lower() in self._by_ext
+
+    def extract(self, path: str | Path) -> str:
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in self._by_ext:
+            raise ValueError(f"no extractor for '{ext}' files")
+        return self._by_ext[ext].extract(Path(path))

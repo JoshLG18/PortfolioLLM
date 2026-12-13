@@ -1,44 +1,68 @@
 # ------------------------------------------------------------------------------------------------------
 # Script Name: quota.py
-# Description: This script manages the daily quota for the generative model usage.
-# It includes functions to load the current quota, check remaining quota, and increment the quota count
+# Description: QuotaTracker persists a per-day request counter to a JSON file.
 # ------------------------------------------------------------------------------------------------------
-# Configuration
 
 import json
 import os
-from datetime import date
-
-DAILY_QUOTA = int(os.environ.get("DAILY_QUOTA", "10000"))
-QUOTA_FILE = os.environ.get("QUOTA_FILE", "/data/quota/quota.json")
-
-# ------------------------------------------------------------------------------------------------------
-# Functions
-
-def load_quota() -> dict:
-    today = date.today().isoformat() # get today's date in ISO format (YYYY-MM-DD)
-
-    if os.path.exists(QUOTA_FILE): # check if the quota file exists
-
-        with open(QUOTA_FILE) as f: # open the file and loads its contents
-            data = json.load(f)
-
-        if data.get("date") == today: # if the date in the file matches today's date, return the data
-            return data
-
-    return {"date": today, "count": 0} #  if the file doesn't exist or the date doesn't match, return a new quota dictionary with today's date and a count of 0
+import threading
+from datetime import date, datetime, timedelta, timezone
 
 
-def remaining_quota() -> int:
-    data = load_quota() # load the current quota data from the file
+class QuotaTracker:
+    """Tracks how many generations have been used today against a daily limit."""
 
-    return max(0, DAILY_QUOTA - data["count"]) # return the remaining quota by subtracting the current count from the daily quota, ensuring it doesn't go below 0
+    def __init__(self, daily_limit: int, path: str):
+        self.daily_limit = daily_limit
+        self.path = path
+        self._lock = threading.Lock()
 
+    @classmethod
+    def from_env(cls) -> "QuotaTracker":
+        return cls(
+            daily_limit=int(os.environ.get("DAILY_QUOTA", "").strip() or "10000"),
+            path=os.environ.get("QUOTA_FILE", "").strip() or "/data/quota/quota.json",
+        )
 
-def increment_quota() -> None:
-    data = load_quota() # load the current quota data from the file
-    data["count"] += 1 # inc the count
+    def _load(self) -> dict:
+        today = date.today().isoformat()
 
-    os.makedirs(os.path.dirname(QUOTA_FILE), exist_ok=True) # write back to the file if it is present if not create and write
-    with open(QUOTA_FILE, "w") as f:
-        json.dump(data, f)
+        if os.path.exists(self.path):
+            try:
+                with open(self.path) as f:
+                    data = json.load(f)
+                if data.get("date") == today:
+                    return data
+            except (OSError, json.JSONDecodeError):
+                pass  # a corrupt counter file resets rather than taking the service down
+
+        return {"date": today, "count": 0}
+
+    @property
+    def used(self) -> int:
+        return self._load()["count"]
+
+    @property
+    def remaining(self) -> int:
+        return max(0, self.daily_limit - self.used)
+
+    @property
+    def exhausted(self) -> bool:
+        return self.remaining <= 0
+
+    def increment(self) -> None:
+        with self._lock:
+            data = self._load()
+            data["count"] += 1
+
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            with open(self.path, "w") as f:
+                json.dump(data, f)
+
+    @staticmethod
+    def resets_at() -> str:
+        tomorrow = datetime.now(timezone.utc).date() + timedelta(days=1)
+        return datetime.combine(tomorrow, datetime.min.time(), tzinfo=timezone.utc).isoformat()
+
+    def snapshot(self) -> dict:
+        return {"remaining": self.remaining, "limit": self.daily_limit}

@@ -1,22 +1,26 @@
 import threading
 
-from sentence_transformers import CrossEncoder
 
-CROSS_ENCODER_NAME = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-
-_cross_encoder = None
-_lock = threading.Lock()
-
-
-def get_cross_encoder() -> CrossEncoder:
-    """Lazy-loaded once at process startup. Query-dependent — never persisted
-    to the index volume; reranking always happens at serve time.
+class CrossEncoderProvider:
+    """Lazily loads the cross-encoder once (thread-safe). Query-dependent, so it is never
+    persisted to the index volume; reranking always happens at serve time.
     """
-    global _cross_encoder
 
-    if _cross_encoder is None:
-        with _lock:
-            if _cross_encoder is None:  # re-check: another thread may have won the race
-                _cross_encoder = CrossEncoder(CROSS_ENCODER_NAME)
+    DEFAULT_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
-    return _cross_encoder
+    def __init__(self, model_name: str = DEFAULT_MODEL):
+        self.model_name = model_name
+        self._model = None
+        self._lock = threading.Lock()
+
+    def get(self):
+        if self._model is None:
+            with self._lock:
+                if self._model is None:  # re-check: another thread may have won the race
+                    from sentence_transformers import CrossEncoder
+
+                    self._model = CrossEncoder(self.model_name)
+        return self._model
+
+    def predict(self, pairs: list[list[str]]):
+        return self.get().predict(pairs, batch_size=32, show_progress_bar=False)

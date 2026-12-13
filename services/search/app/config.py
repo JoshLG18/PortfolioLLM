@@ -1,69 +1,34 @@
+# ------------------------------------------------------------------------------------------------------
+# Script Name: config.py
+# Description: Immutable Settings object for the search service, built from environment variables.
+# docker-compose forwards unset variables as the EMPTY STRING, so empty is treated as absent.
+# ------------------------------------------------------------------------------------------------------
+
 import os
-
-# ------------------------------------------------------------------------------------------------------
-# Env helpers
-#
-# docker-compose forwards variables as `- FOO=${FOO}`, which sets FOO to the EMPTY STRING when
-# unset on the host rather than leaving it absent - mirrors services/ingestion/app/config.py.
-# ------------------------------------------------------------------------------------------------------
-
-def _env(name: str, default: str) -> str:
-    return os.environ.get(name, "").strip() or default
+from dataclasses import dataclass, field
 
 
-def _env_float(name: str, default: float) -> float:
-    try:
-        return float(_env(name, str(default)))
-    except ValueError:
-        return default
+class Env:
+    def __init__(self, environ: dict[str, str] | None = None):
+        self._environ = os.environ if environ is None else environ
+
+    def str(self, name: str, default: str) -> str:
+        return self._environ.get(name, "").strip() or default
+
+    def float(self, name: str, default: float) -> float:
+        try:
+            return float(self.str(name, str(default)))
+        except ValueError:
+            return default
+
+    def int(self, name: str, default: int) -> int:
+        try:
+            return int(self.str(name, str(default)))
+        except ValueError:
+            return default
 
 
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int(_env(name, str(default)))
-    except ValueError:
-        return default
-
-# ------------------------------------------------------------------------------------------------------
-# Storage / peers
-
-INDEX_DATA_DIR = _env("INDEX_DATA_DIR", "/data/index")
-GENERATION_SERVICE_URL = _env("GENERATION_SERVICE_URL", "http://generation:8000")
-
-# ------------------------------------------------------------------------------------------------------
-# Index poll cadence
-#
-# Fast while no index has ever loaded (first boot is racing ingestion's first build), slow
-# once an index is live - a reload is also triggered immediately on ingestion's best-effort
-# POST /search/reload, so steady-state polling only matters as a fallback for a missed call.
-
-POLL_INTERVAL_UNLOADED_SECONDS = _env_float("POLL_INTERVAL_UNLOADED_SECONDS", 5.0)
-POLL_INTERVAL_LOADED_SECONDS = _env_float("POLL_INTERVAL_LOADED_SECONDS", 30.0)
-
-# ------------------------------------------------------------------------------------------------------
-# Retrieval - mirrors legacy/app.py's module-level constants (lines 409-420)
-
-CHUNK_WORDS = 800
-CHUNK_OVERLAP_WORDS = 100
-
-W_DENSE = _env_float("W_DENSE", 0.50)
-W_SPARSE = _env_float("W_SPARSE", 0.30)
-W_BM25 = _env_float("W_BM25", 0.20)
-
-DENSE_CANDIDATES = _env_int("DENSE_CANDIDATES", 64)
-FINAL_POOL = _env_int("FINAL_POOL", 32)
-DEFAULT_TOP_K = _env_int("DEFAULT_TOP_K", 6)
-MAX_TOP_K = _env_int("MAX_TOP_K", 20)
-DEDUP_COS_THRESH = _env_float("DEDUP_COS_THRESH", 0.90)
-
-# Characters of chunk text handed to the cross-encoder per candidate (keeps the batch cheap -
-# reranking only needs enough text to judge relevance, not the full chunk).
-RERANK_CHAR_LIMIT = _env_int("RERANK_CHAR_LIMIT", 800)
-
-PRF_TOP_N = _env_int("PRF_TOP_N", 10)   # pseudo-relevance-feedback candidate titles
-PRF_TITLES_USED = 2                     # how many of those actually get appended to the query
-
-SYNONYM_MAP: dict[str, list[str]] = {
+DEFAULT_SYNONYMS: dict[str, list[str]] = {
     "cv": ["resume", "résumé"],
     "llm": ["language model", "genai", "foundation model"],
     "genai": ["generative ai", "foundation model"],
@@ -74,3 +39,53 @@ SYNONYM_MAP: dict[str, list[str]] = {
     "internship": ["placement"],
     "dissertation": ["the intersection of machine learning and type 1 diabetes"],
 }
+
+
+@dataclass(frozen=True)
+class Settings:
+    index_data_dir: str = "/data/index"
+    generation_service_url: str = "http://generation:8000"
+
+    # Poll fast while no index has loaded (first boot races ingestion's first build), slowly once
+    # live - ingestion's POST /search/reload makes steady-state polling only a fallback.
+    poll_interval_unloaded_seconds: float = 5.0
+    poll_interval_loaded_seconds: float = 30.0
+
+    # Retrieval: fusion weights and candidate counts
+    w_dense: float = 0.50
+    w_sparse: float = 0.30
+    w_bm25: float = 0.20
+    dense_candidates: int = 64
+    final_pool: int = 32
+    default_top_k: int = 6
+    max_top_k: int = 20
+    dedup_cos_thresh: float = 0.90
+
+    # Characters of chunk text handed to the cross-encoder per candidate
+    rerank_char_limit: int = 800
+
+    prf_top_n: int = 10       # pseudo-relevance-feedback candidate titles
+    prf_titles_used: int = 2  # how many of those get appended to the query
+
+    synonym_map: dict[str, list[str]] = field(default_factory=lambda: dict(DEFAULT_SYNONYMS))
+
+    @classmethod
+    def from_env(cls, environ: dict[str, str] | None = None) -> "Settings":
+        e = Env(environ)
+        d = cls
+        return cls(
+            index_data_dir=e.str("INDEX_DATA_DIR", d.index_data_dir),
+            generation_service_url=e.str("GENERATION_SERVICE_URL", d.generation_service_url),
+            poll_interval_unloaded_seconds=e.float("POLL_INTERVAL_UNLOADED_SECONDS", d.poll_interval_unloaded_seconds),
+            poll_interval_loaded_seconds=e.float("POLL_INTERVAL_LOADED_SECONDS", d.poll_interval_loaded_seconds),
+            w_dense=e.float("W_DENSE", d.w_dense),
+            w_sparse=e.float("W_SPARSE", d.w_sparse),
+            w_bm25=e.float("W_BM25", d.w_bm25),
+            dense_candidates=e.int("DENSE_CANDIDATES", d.dense_candidates),
+            final_pool=e.int("FINAL_POOL", d.final_pool),
+            default_top_k=e.int("DEFAULT_TOP_K", d.default_top_k),
+            max_top_k=e.int("MAX_TOP_K", d.max_top_k),
+            dedup_cos_thresh=e.float("DEDUP_COS_THRESH", d.dedup_cos_thresh),
+            rerank_char_limit=e.int("RERANK_CHAR_LIMIT", d.rerank_char_limit),
+            prf_top_n=e.int("PRF_TOP_N", d.prf_top_n),
+        )

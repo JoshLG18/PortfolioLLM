@@ -1,12 +1,9 @@
 # ------------------------------------------------------------------------------------------------------
 # Script Name: header_fetch.py
-# Description: Scrapes name/role/photo/CTAs/stats from the portfolio website's index.html so the
-# frontend's hero section stays in sync with the real site instead of hardcoding a copy that
-# drifts stale. Returns structured data, NOT raw HTML/CSS - the scraped markup is styled for an
-# entirely different page (a Streamlit/trading-platform theme at one point, now this site's own
-# theme) and injecting its CSS into our own page would fight our styling rather than inherit it.
+# Description: Scrapes name/role/photo/CTAs/stats from the portfolio website's index.html. The
+# result feeds both the frontend hero section and (as plain text) the retrieval index.
+# Returns structured data, NOT raw HTML/CSS - the scraped markup is styled for a different page.
 # ------------------------------------------------------------------------------------------------------
-# Configuration
 
 import threading
 import time
@@ -16,17 +13,9 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from .config import (
-    GITHUB_CACHE_TTL_SECONDS,
-    PORTFOLIO_WEBSITE_BRANCH,
-    PORTFOLIO_WEBSITE_INDEX_PATH,
-    PORTFOLIO_WEBSITE_REPO,
-    PORTFOLIO_WEBSITE_URL,
-)
-from .github_client import fetch_file_meta, fetch_text
+from .config import Settings
+from .github_client import GitHubClient
 
-# ------------------------------------------------------------------------------------------------------
-# Types
 
 @dataclass
 class Cta:
@@ -38,7 +27,7 @@ class Cta:
 class HeaderFetchResult:
     name: str
     eyebrow: str          # e.g. "Bloomberg" - the .hero-eyebrow line
-    role: str              # e.g. "Data Engineer & C++ Software Engineer | Bloomberg | ..."
+    role: str             # e.g. "Data Engineer & C++ Software Engineer | Bloomberg | ..."
     photo_url: str | None
     ctas: list[Cta] = field(default_factory=list)
     stats: dict[str, int] = field(default_factory=dict)   # {"projects": 11, "featured": 4}
@@ -47,114 +36,112 @@ class HeaderFetchResult:
     stale: bool = False
 
     def as_dict(self) -> dict:
-        d = asdict(self)
-        return d
+        return asdict(self)
 
-# ------------------------------------------------------------------------------------------------------
-# Cache
-#
-# In-memory, process-local (ingestion runs as a single instance). Re-fetches the sha via
-# fetch_file_meta (cheap - one GitHub API call, no content download) once GITHUB_CACHE_TTL_SECONDS
-# has elapsed; only re-downloads and re-parses the full page when that sha actually changed.
-# On a fetch failure, serves the last good parse with stale=True rather than erroring, since a
-# transient GitHub hiccup shouldn't take the hero section down.
-
-_lock = threading.Lock()
-_cache: dict = {"result": None, "sha": None, "fetched_at": 0.0}
-
-
-def _parse(html: str) -> HeaderFetchResult:
-    soup = BeautifulSoup(html, "html.parser")
-
-    hero = soup.select_one(".hero") or soup
-
-    name_el = hero.select_one("h1") or soup.select_one(".brand-name")
-    name = name_el.get_text(strip=True) if name_el else ""
-
-    eyebrow_el = hero.select_one(".hero-eyebrow")
-    eyebrow = eyebrow_el.get_text(strip=True) if eyebrow_el else ""
-
-    role_el = hero.select_one(".hero-sub")
-    role = role_el.get_text(strip=True) if role_el else ""
-
-    photo_el = hero.select_one(".hero-photo, img")
-    photo_url = urljoin(PORTFOLIO_WEBSITE_URL, photo_el["src"]) if photo_el and photo_el.get("src") else None
-
-    ctas = [
-        Cta(label=a.get_text(strip=True), href=urljoin(PORTFOLIO_WEBSITE_URL, a["href"]))
-        for a in hero.select(".cta a[href]")
-        if a.get_text(strip=True)
-    ]
-
-    # Project counts are read from the actual <article class="item"> elements, NOT the
-    # static placeholder text in #projCount - that number is only correct after the page's
-    # own JS recomputes it client-side on load, so the value baked into the raw HTML is
-    # stale by design (confirmed against the live site: markup says 13, actual count is 11).
-    items = soup.select("article.item")
-    featured = soup.select("article.item.featured")
-    stats = {"projects": len(items), "featured": len(featured)} if items else {}
-
-    return HeaderFetchResult(
-        name=name,
-        eyebrow=eyebrow,
-        role=role,
-        photo_url=photo_url,
-        ctas=ctas,
-        stats=stats,
-    )
+    def to_text(self) -> str:
+        """Plain-text rendering used as an indexable document."""
+        lines = [f"Portfolio overview: {self.name}".strip()]
+        if self.eyebrow:
+            lines.append(f"Currently: {self.eyebrow}")
+        if self.role:
+            lines.append(f"Role: {self.role}")
+        if self.stats.get("projects"):
+            featured = self.stats.get("featured")
+            lines.append(
+                f"The portfolio website lists {self.stats['projects']} projects"
+                + (f", {featured} of them featured." if featured else ".")
+            )
+        if self.ctas:
+            lines.append("Links: " + "; ".join(f"{c.label} ({c.href})" for c in self.ctas))
+        return "\n".join(lines)
 
 
-def _source_url() -> str:
-    return urljoin(
-        f"https://github.com/{PORTFOLIO_WEBSITE_REPO}/blob/{PORTFOLIO_WEBSITE_BRANCH}/",
-        PORTFOLIO_WEBSITE_INDEX_PATH,
-    )
+class HeaderParser:
+    def __init__(self, base_url: str):
+        self.base_url = base_url
+
+    def parse(self, html: str) -> HeaderFetchResult:
+        soup = BeautifulSoup(html, "html.parser")
+        hero = soup.select_one(".hero") or soup
+
+        def text_of(scope, selector) -> str:
+            el = scope.select_one(selector)
+            return el.get_text(strip=True) if el else ""
+
+        name_el = hero.select_one("h1") or soup.select_one(".brand-name")
+        photo_el = hero.select_one(".hero-photo, img")
+
+        ctas = [
+            Cta(label=a.get_text(strip=True), href=urljoin(self.base_url, a["href"]))
+            for a in hero.select(".cta a[href]")
+            if a.get_text(strip=True)
+        ]
+
+        # Project counts come from the actual <article class="item"> elements, NOT the static
+        # placeholder in #projCount - that is only correct after the page's own JS recomputes it.
+        items = soup.select("article.item")
+        stats = {"projects": len(items), "featured": len(soup.select("article.item.featured"))} if items else {}
+
+        return HeaderFetchResult(
+            name=name_el.get_text(strip=True) if name_el else "",
+            eyebrow=text_of(hero, ".hero-eyebrow"),
+            role=text_of(hero, ".hero-sub"),
+            photo_url=urljoin(self.base_url, photo_el["src"]) if photo_el and photo_el.get("src") else None,
+            ctas=ctas,
+            stats=stats,
+        )
 
 
-def fetch_portfolio_header(force: bool = False) -> HeaderFetchResult:
-    """Return the current hero data, re-scraping if the cache is stale (or force=True).
-
-    Raises only when there is no cached result to fall back on AND the fetch itself fails -
-    callers (main.py) turn that into a 502. Any other failure mode returns the last good
-    parse with stale=True.
+class HeaderScraper:
+    """Cached header scrape. The cache is in-memory and process-local (ingestion runs as one
+    instance). After the TTL it re-checks only the blob sha (one cheap API call) and re-parses
+    only if that changed. On failure it serves the last good parse with stale=True, since a
+    transient GitHub hiccup shouldn't take the hero section down.
     """
-    with _lock:
-        cached: HeaderFetchResult | None = _cache["result"]
-        age = time.time() - _cache["fetched_at"]
 
-        if cached and not force and age < GITHUB_CACHE_TTL_SECONDS:
-            return cached
+    def __init__(self, github: GitHubClient, settings: Settings, parser: HeaderParser | None = None):
+        self.github = github
+        self.settings = settings
+        self.parser = parser or HeaderParser(settings.website_url)
+        self._lock = threading.Lock()
+        self._result: HeaderFetchResult | None = None
+        self._sha: str | None = None
+        self._checked_at = 0.0
 
-        try:
-            meta = fetch_file_meta(PORTFOLIO_WEBSITE_REPO, PORTFOLIO_WEBSITE_INDEX_PATH, PORTFOLIO_WEBSITE_BRANCH)
-        except Exception:
-            if cached:
-                cached.stale = True
+    @property
+    def source_url(self) -> str:
+        s = self.settings
+        return urljoin(f"https://github.com/{s.website_repo}/blob/{s.website_branch}/", s.website_index_path)
+
+    def parse(self, html: str) -> HeaderFetchResult:
+        return self.parser.parse(html)
+
+    def fetch(self, force: bool = False) -> HeaderFetchResult:
+        """Raises only when there is no cached result to fall back on AND the fetch fails."""
+        s = self.settings
+        with self._lock:
+            cached = self._result
+            fresh = cached and not force and (time.time() - self._checked_at) < s.header_cache_ttl_seconds
+            if fresh:
                 return cached
-            raise
 
-        # Unchanged content: just refresh the TTL clock rather than re-downloading/re-parsing.
-        if cached and not force and meta["sha"] == _cache["sha"]:
-            _cache["fetched_at"] = time.time()
-            cached.fetched_at = datetime.now(timezone.utc).isoformat()
-            cached.stale = False
-            return cached
+            try:
+                meta = self.github.file_meta(s.website_repo, s.website_index_path, s.website_branch)
 
-        try:
-            html = fetch_text(meta["download_url"])
-            result = _parse(html)
-        except Exception:
-            if cached:
-                cached.stale = True
-                return cached
-            raise
+                if cached and not force and meta["sha"] == self._sha:
+                    self._checked_at = time.time()
+                    cached.fetched_at = datetime.now(timezone.utc).isoformat()
+                    cached.stale = False
+                    return cached
 
-        result.source_url = _source_url()
-        result.fetched_at = datetime.now(timezone.utc).isoformat()
-        result.stale = False
+                result = self.parse(self.github.download_text(meta["download_url"]))
+            except Exception:
+                if cached:
+                    cached.stale = True
+                    return cached
+                raise
 
-        _cache["result"] = result
-        _cache["sha"] = meta["sha"]
-        _cache["fetched_at"] = time.time()
-
-        return result
+            result.source_url = self.source_url
+            result.fetched_at = datetime.now(timezone.utc).isoformat()
+            self._result, self._sha, self._checked_at = result, meta["sha"], time.time()
+            return result
