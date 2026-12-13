@@ -1,0 +1,48 @@
+# Production overlay for a single free VM (e.g. Oracle Cloud Always Free) or your own machine.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile https up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile tunnel up -d --build
+# The frontend is no longer published on a host port: Caddy (https profile) or Cloudflare
+# Tunnel (tunnel profile) is the only way in.
+services:
+  ingestion:
+    restart: unless-stopped
+  search:
+    restart: unless-stopped
+  generation:
+    restart: unless-stopped
+  frontend:
+    restart: unless-stopped
+    ports: !reset []
+
+  # Automatic HTTPS. Needs a domain pointing at this machine (a free DuckDNS name works):
+  # set SITE_ADDRESS=your-name.duckdns.org in .env
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - SITE_ADDRESS=${SITE_ADDRESS:-localhost}
+    volumes:
+      - ./deploy/vps/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - frontend
+
+  # Free alternative that needs no open ports, domain or VM: a Cloudflare Tunnel.
+  # Create the tunnel in the Cloudflare Zero Trust dashboard, point its public hostname at
+  # http://frontend:3000, and put its token in .env as TUNNEL_TOKEN.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
+    depends_on:
+      - frontend
+
+volumes:
+  caddy_data:

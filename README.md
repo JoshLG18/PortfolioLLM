@@ -36,7 +36,17 @@ Each service is a thin FastAPI adapter (`main.py`, the composition root) over sm
 for s in generation ingestion search; do (cd services/$s && python -m pytest tests); done
 ```
 
-## Free hosting: Vercel (frontend) + Hugging Face Gradio Space (backend)
+## Free hosting: one VM (Oracle Always Free) or your own machine
+
+The whole stack runs from `docker-compose.yml`; `docker-compose.prod.yml` adds restart policies, closes the frontend's host port and offers two ways in:
+
+- **Oracle Cloud Always Free VM** (ARM, up to 24 GB RAM; x86 also works): create a VM with Ubuntu, open ports 80/443 in its security list, then `git clone`, `bash deploy/vps/setup.sh`, fill `.env` (`GEMINI_API_KEY`, `GITHUB_TOKEN`, `SITE_ADDRESS` = a free DuckDNS name pointing at the VM) and run
+  `docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile https up -d --build` (Caddy provides HTTPS).
+- **Your own machine + Cloudflare Tunnel** (no open ports): create a tunnel in Cloudflare Zero Trust pointing at `http://frontend:3000`, put its token in `.env` as `TUNNEL_TOKEN`, and run the same command with `--profile tunnel`. The site is only up while the machine is.
+
+The index and quota counter live in Docker volumes, so they survive restarts.
+
+## Alternative: Vercel (frontend) + Hugging Face Gradio Space (backend) - needs HF PRO
 
 `deploy/hf-space/` runs the three services plus an authenticated gateway (`services/gateway`) on a free Gradio-SDK Space. The gateway exposes only `/search`, `/generate`, `/quota`, `/header` and `/ingest/status`, and rejects requests without the `X-API-Key` header.
 
