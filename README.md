@@ -35,3 +35,12 @@ Each service is a thin FastAPI adapter (`main.py`, the composition root) over sm
 ```
 for s in generation ingestion search; do (cd services/$s && python -m pytest tests); done
 ```
+
+## Deploying to a Hugging Face Space
+
+`deploy/space/` packages the frontend and all three services into one Docker Space (only the frontend is public; the services talk over localhost).
+
+1. Create a Space with SDK **Docker** (CPU basic is enough).
+2. In the Space's *Settings → Variables and secrets* add secrets `GEMINI_API_KEY` and `GITHUB_TOKEN`, plus the variables from `.env.example` (`GITHUB_REPOS`, `PORTFOLIO_WEBSITE_REPO`, ...).
+3. Publish: `deploy/space/push.sh https://huggingface.co/spaces/<user>/<space>` (use an HF write token as the git password).
+4. Optional: enable persistent storage so the index and daily-quota counter survive restarts. Without it they reset on every restart and the index rebuilds (a few minutes). Free Spaces also sleep after ~48h idle.
