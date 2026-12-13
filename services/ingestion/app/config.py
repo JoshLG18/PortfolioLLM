@@ -29,7 +29,7 @@ CHUNK_OVERLAP_WORDS = 100
 
 # Bump this whenever chunking logic or EMBED_MODEL_NAME changes, to force a
 # rebuild even when source content hashes are otherwise unchanged.
-CHUNKING_VERSION = "v1"
+CHUNKING_VERSION = "v2"
 
 # ------------------------------------------------------------------------------------------------------
 # Models

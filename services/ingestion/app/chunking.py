@@ -55,6 +55,7 @@ def chunk_structured(text: str, source_type: str) -> list[str]:
     heading_re = re.compile(r"^\s{0,3}#{1,6}\s+(.*\S)\s*$")
     sections: list[tuple[str, list[str]]] = []  # (heading, paragraphs)
     heading, paras, buf = "", [], []
+    in_fence = False  # '#' lines inside ``` code blocks are comments, not headings
 
     def flush_para():
         if buf:
@@ -62,7 +63,9 @@ def chunk_structured(text: str, source_type: str) -> list[str]:
             buf.clear()
 
     for line in text.splitlines():
-        m = heading_re.match(line)
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+        m = None if in_fence else heading_re.match(line)
         if m:
             flush_para()
             if paras:
