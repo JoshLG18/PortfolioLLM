@@ -82,8 +82,3 @@ SEARCH_SERVICE_URL = _env("SEARCH_SERVICE_URL", "http://search:8000")
 # it lands.
 REBUILD_ON_STARTUP = _env("REBUILD_ON_STARTUP", "true").lower() not in ("0", "false", "no")
 
-# ------------------------------------------------------------------------------------------------------
-# Retrieval
-
-# TODO: migrate from app.py SYNONYM_MAP
-SYNONYM_MAP: dict[str, list[str]] = {}

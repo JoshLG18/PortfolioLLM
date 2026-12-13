@@ -46,4 +46,14 @@ def build_answer_prompt(question: str, sources: list[dict]) -> str:
 
 
 def build_rewrite_prompt(query: str, pseudo_relevance_titles: list[str]) -> str:
-    raise NotImplementedError("TODO: new prompt for LLM-based query rewriting (see plan section 6)")
+    hints = "\n".join(f"- {t}" for t in pseudo_relevance_titles[:5]) or "- (none)"
+    return (
+        "You rewrite search queries for a retrieval system over Josh Le Grice's developer portfolio "
+        "(project READMEs, CV, reports, dissertation).\n"
+        "Rewrite the user's query into a single, keyword-rich search query that keeps the original intent, "
+        "expands abbreviations and adds closely related terms. Do not answer the question, do not add "
+        "facts, and output ONLY the rewritten query on one line with no quotes or commentary.\n\n"
+        f"Titles of documents that look relevant:\n{hints}\n\n"
+        f"Query: {query}\n"
+        "Rewritten query:"
+    )

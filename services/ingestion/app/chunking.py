@@ -47,11 +47,73 @@ def chunk_text_words(text: str, chunk_words: int, overlap_words: int) -> list[st
 
 
 def chunk_structured(text: str, source_type: str) -> list[str]:
-    """Heading/section-boundary chunking for HTML/Markdown (READMEs, Blog.html,
-    Website.html) and sentence-aware paragraph-merge chunking for PDFs.
-    TODO: new structure-aware chunker, see plan section "Search pipeline improvements".
+    """Heading/section-boundary chunking for Markdown/HTML-derived text, with sentence-aware
+    paragraph merging for everything else (e.g. PDFs). Sections are packed up to CHUNK_WORDS;
+    oversized paragraphs are split on sentence boundaries; the last sentence(s) of a chunk are
+    carried over as overlap. Each chunk is prefixed with its nearest heading for context.
     """
-    raise NotImplementedError
+    heading_re = re.compile(r"^\s{0,3}#{1,6}\s+(.*\S)\s*$")
+    sections: list[tuple[str, list[str]]] = []  # (heading, paragraphs)
+    heading, paras, buf = "", [], []
+
+    def flush_para():
+        if buf:
+            paras.append(" ".join(buf).strip())
+            buf.clear()
+
+    for line in text.splitlines():
+        m = heading_re.match(line)
+        if m:
+            flush_para()
+            if paras:
+                sections.append((heading, paras[:]))
+                paras.clear()
+            heading = m.group(1).strip()
+        elif not line.strip():
+            flush_para()
+        else:
+            buf.append(line.strip())
+    flush_para()
+    if paras:
+        sections.append((heading, paras))
+
+    def units(paragraphs: list[str]) -> list[str]:
+        out = []
+        for p in paragraphs:
+            if len(p.split()) <= CHUNK_WORDS:
+                out.append(p)
+            else:
+                out.extend(s for s in re.split(r"(?<=[.!?])\s+", p) if s)
+        final = []
+        for u in out:  # a single "sentence" can still exceed the limit (e.g. extracted tables)
+            ws = u.split()
+            final.extend(" ".join(ws[i:i + CHUNK_WORDS]) for i in range(0, len(ws), CHUNK_WORDS))
+        return final
+
+    chunks: list[str] = []
+    for head, paragraphs in sections:
+        prefix = f"{head}\n" if head else ""
+        cur: list[str] = []
+        count = 0
+        for u in units(paragraphs):
+            w = len(u.split())
+            if cur and count + w > CHUNK_WORDS:
+                chunks.append(prefix + "\n".join(cur))
+                keep, kc = [], 0
+                for prev in reversed(cur):  # carry trailing units as overlap
+                    pw = len(prev.split())
+                    if kc + pw > CHUNK_OVERLAP_WORDS:
+                        break
+                    keep.insert(0, prev)
+                    kc += pw
+                cur, count = keep, kc
+            cur.append(u)
+            count += w
+        if cur:
+            chunks.append(prefix + "\n".join(cur))
+
+    chunks = [c for c in chunks if len(c) >= MIN_CHARS]
+    return chunks or chunk_text_words(text, CHUNK_WORDS, CHUNK_OVERLAP_WORDS)
 
 
 def slugify(value: str) -> str:
@@ -93,5 +155,5 @@ def file_to_chunks(
             token_count=len(chunk.split()),
             href=href,
         )
-        for i, chunk in enumerate(chunk_text_words(text, chunk_words=CHUNK_WORDS, overlap_words=CHUNK_OVERLAP_WORDS))
+        for i, chunk in enumerate(chunk_structured(text, source_type))
     ]

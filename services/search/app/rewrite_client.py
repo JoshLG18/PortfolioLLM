@@ -2,9 +2,8 @@
 # Script Name: rewrite_client.py
 # Description: Optional LLM-based query rewrite, delegated to the generation service so the
 # search service never needs its own Gemini credentials. Falls back to the original query
-# whenever generation is unreachable OR hasn't implemented the endpoint yet (currently always -
-# POST /rewrite-query is still a TODO on the generation side) so callers get the same shape of
-# result either way and don't need to special-case "not implemented yet".
+# whenever generation is unreachable, POST /rewrite-query errors, or it returns nothing, so
+# callers get the same shape of result either way.
 # ------------------------------------------------------------------------------------------------------
 
 import httpx
