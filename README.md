@@ -36,7 +36,17 @@ Each service is a thin FastAPI adapter (`main.py`, the composition root) over sm
 for s in generation ingestion search; do (cd services/$s && python -m pytest tests); done
 ```
 
-## Deploying to a Hugging Face Space
+## Free hosting: Vercel (frontend) + Hugging Face Gradio Space (backend)
+
+`deploy/hf-space/` runs the three services plus an authenticated gateway (`services/gateway`) on a free Gradio-SDK Space. The gateway exposes only `/search`, `/generate`, `/quota`, `/header` and `/ingest/status`, and rejects requests without the `X-API-Key` header.
+
+1. Publish the backend: `deploy/hf-space/push.sh https://huggingface.co/spaces/<user>/<space>`
+2. In the Space settings add secrets `GEMINI_API_KEY`, `GITHUB_TOKEN`, `GATEWAY_API_KEY` (any long random string) and the variables from `.env.example`.
+3. Deploy `frontend/` to Vercel (root directory `frontend`) with env vars `BACKEND_URL=https://<user>-<space>.hf.space` and `BACKEND_API_KEY=<the same GATEWAY_API_KEY>`.
+
+Free-tier caveats: no persistent disk (the index rebuilds and the daily quota counter resets on each restart), and the Space sleeps after ~48h idle.
+
+## Deploying to a Hugging Face Space (Docker SDK, paid)
 
 `deploy/space/` packages the frontend and all three services into one Docker Space (only the frontend is public; the services talk over localhost).
 

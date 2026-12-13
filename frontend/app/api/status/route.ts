@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 
-const INGESTION_SERVICE_URL = process.env.INGESTION_SERVICE_URL ?? "http://ingestion:8000";
+import { authHeaders, serviceUrl } from "../../lib/backend";
 
 export async function GET() {
   try {
-    const response = await fetch(`${INGESTION_SERVICE_URL}/ingest/status`, { cache: "no-store" });
+    const response = await fetch(`${serviceUrl("ingestion")}/ingest/status`, { cache: "no-store", headers: authHeaders() });
     const body = await response.json().catch(() => null);
 
     return NextResponse.json(body, { status: response.status });

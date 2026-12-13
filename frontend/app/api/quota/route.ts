@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 
-const GENERATION_SERVICE_URL = process.env.GENERATION_SERVICE_URL ?? "http://generation:8000";
+import { authHeaders, serviceUrl } from "../../lib/backend";
 
 export async function GET() {
   try {
-    const response = await fetch(`${GENERATION_SERVICE_URL}/quota`, { cache: "no-store" });
+    const response = await fetch(`${serviceUrl("generation")}/quota`, { cache: "no-store", headers: authHeaders() });
     const body = await response.json().catch(() => null);
 
     return NextResponse.json(body, { status: response.status });

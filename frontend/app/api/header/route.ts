@@ -1,16 +1,13 @@
 import { NextResponse } from "next/server";
 
-const INGESTION_SERVICE_URL = process.env.INGESTION_SERVICE_URL ?? "http://ingestion:8000";
+import { authHeaders, serviceUrl } from "../../lib/backend";
 
 export async function GET() {
   try {
-    const response = await fetch(`${INGESTION_SERVICE_URL}/header`, { cache: "no-store" });
+    const response = await fetch(`${serviceUrl("ingestion")}/header`, { cache: "no-store", headers: authHeaders() });
     const body = await response.json().catch(() => null);
 
-    // ingestion's /header currently returns 501 (header_fetch.py is unimplemented) - pass
-    // that straight through rather than masking it. Header.tsx falls back to a static
-    // hero when this isn't a 200, and will pick up real data automatically once
-    // header_fetch.py lands with no change needed here.
+    // Pass the upstream status straight through; the UI falls back to a static hero on non-200.
     return NextResponse.json(body, { status: response.status });
   } catch (e) {
     return NextResponse.json(

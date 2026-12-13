@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const SEARCH_SERVICE_URL = process.env.SEARCH_SERVICE_URL ?? "http://search:8000";
-const GENERATION_SERVICE_URL = process.env.GENERATION_SERVICE_URL ?? "http://generation:8000";
+import { authHeaders, serviceUrl } from "../../lib/backend";
+
+// search + generation run back to back; give a hosted (serverless) deployment room for both
+export const maxDuration = 60;
 
 const SEARCH_TIMEOUT_MS = 30_000;
 const GENERATE_TIMEOUT_MS = 60_000; // Gemini generation is the slow step
@@ -53,10 +55,10 @@ export async function POST(request: NextRequest) {
   let searchResult;
   try {
     searchResult = await fetchJson(
-      `${SEARCH_SERVICE_URL}/search`,
+      `${serviceUrl("search")}/search`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ query, top_k: topK, rewrite_query: rewriteQuery }),
       },
       SEARCH_TIMEOUT_MS
@@ -97,10 +99,10 @@ export async function POST(request: NextRequest) {
   let generateResult;
   try {
     generateResult = await fetchJson(
-      `${GENERATION_SERVICE_URL}/generate`,
+      `${serviceUrl("generation")}/generate`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           question: query,
           sources: results.map((r) => ({ index: r.index, title: r.title, text: r.text })),
